@@ -1,0 +1,47 @@
+name: Build APK
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [user, admin]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Extract project
+        run: |
+          cat proj_*.b64 | tr -d '\n\r ' | base64 -d > proj.tgz
+          echo "887168540cc0413a09f1426df256d8ef  proj.tgz" | md5sum -c -
+          tar xzf proj.tgz
+      - name: Install packages
+        working-directory: studyapp2
+        run: npm install --no-audit --no-fund
+      - name: Select app
+        working-directory: studyapp2
+        run: |
+          chmod +x scripts/prepare.sh
+          ./scripts/prepare.sh ${{ matrix.variant }}
+      - name: Prebuild
+        working-directory: studyapp2
+        run: APP_VARIANT=${{ matrix.variant }} npx expo prebuild --platform android --no-install --clean
+      - name: Build APK
+        working-directory: studyapp2/android
+        run: |
+          printf "\norg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m\norg.gradle.daemon=false\n" >> gradle.properties
+          sed -i 's/^reactNativeArchitectures=.*/reactNativeArchitectures=arm64-v8a,armeabi-v7a/' gradle.properties
+          ./gradlew assembleRelease --no-daemon -x lint -x test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: study-${{ matrix.variant }}-apk
+          path: studyapp2/android/app/build/outputs/apk/release/app-release.apk
+          
